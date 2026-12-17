@@ -1,5 +1,6 @@
 """The plugin installed in a running MangaVibe: it reads text books, its API serves safe HTML, the
 book's pictures and where each person is inside a section."""
+
 import shutil
 import zipfile
 
@@ -40,11 +41,15 @@ def make_novel(path, chapters=3):
     spine = "".join(f'<itemref idref="c{i}"/>' for i in range(chapters))
     path.parent.mkdir(parents=True, exist_ok=True)
     from tests.conftest import png
+
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("mimetype", "application/epub+zip")
         z.writestr("META-INF/container.xml", CONTAINER)
-        z.writestr("OEBPS/content.opf", f"""<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"
-          version="3.0"><manifest>{items}</manifest><spine>{spine}</spine></package>""")
+        z.writestr(
+            "OEBPS/content.opf",
+            f"""<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"
+          version="3.0"><manifest>{items}</manifest><spine>{spine}</spine></package>""",
+        )
         z.writestr("OEBPS/nav.xhtml", NAV)
         z.writestr("OEBPS/images/pic.png", png("red"))
         z.writestr("OEBPS/images/page.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")
@@ -55,6 +60,7 @@ def make_novel(path, chapters=3):
 @pytest.fixture(scope="module")
 def novel(client):
     from app.scanner import walker
+
     make_novel(TMP / "manga" / "Ferryman" / "Ferryman v01.epub")
     walker.scan_all()
     sid = client.get("/api/series?q=Ferryman").json()["items"][0]["id"]
@@ -66,6 +72,7 @@ def novel(client):
 
 def test_plugin_is_installed_and_reads_text_books(client, novel):
     from app.plugins import manager
+
     assert manager.get("light-novel") is not None, manager.errors if hasattr(manager, "errors") else ""
     assert client.get(f"/api/books/{novel['id']}").json()["reader"] == "light-novel"
     assert novel["format"] == "epub-text" and novel["page_count"] == 3
@@ -83,8 +90,20 @@ def test_contents_names_the_chapters(client, novel):
 def test_sections_are_made_safe(client, novel):
     sec = client.get(f"{API}/books/{novel['id']}/sections/1").json()
     h = sec["html"]
-    for bad in ("<script", "alert(1)", "<style", "display: none", "onclick", "javascript:", "<iframe",
-                "evil.example", "tracker.example", "missing.png", "outside.png", "<svg"):
+    for bad in (
+        "<script",
+        "alert(1)",
+        "<style",
+        "display: none",
+        "onclick",
+        "javascript:",
+        "<iframe",
+        "evil.example",
+        "tracker.example",
+        "missing.png",
+        "outside.png",
+        "<svg",
+    ):
         assert bad not in h, bad
     assert '<h1 id="ln-top" class="ln-center">' in h
     assert f'src="{API}/books/{novel["id"]}/file?name=OEBPS%2Fimages%2Fpic.png' in h  # the svg's picture
@@ -116,6 +135,7 @@ def test_position_inside_a_section(client, novel):
 def test_comics_are_refused(client):
     from app.db import SessionLocal
     from app.models import Book
+
     with SessionLocal() as db:
         comic = db.query(Book).filter(Book.format == "zip").first()
     assert client.get(f"{API}/books/{comic.id}").status_code == 400
@@ -125,6 +145,7 @@ def test_comics_are_refused(client):
 def test_a_locked_library_stays_locked(client, novel):
     from app.db import SessionLocal
     from app.plugins.builtin.libraries import core as shelves
+
     L = "/api/plugins/libraries/api"
     sid = client.get(f"/api/books/{novel['id']}").json()["series_id"]
     shelf = client.post(f"{L}/shelves", json={"name": "Novels"}).json()["id"]
@@ -133,9 +154,12 @@ def test_a_locked_library_stays_locked(client, novel):
         assert client.put(f"{L}/shelves/{shelf}/password", json={"password": "secret"}).status_code == 200
         client.post(f"{L}/shelves/{shelf}/lock")
         book = f"{API}/books/{novel['id']}"
-        for r in (client.get(book), client.get(f"{book}/sections/0"),
-                  client.get(f"{book}/file", params={"name": "OEBPS/images/pic.png"}),
-                  client.put(f"{book}/position", json={"section": 0, "at": 0.5})):
+        for r in (
+            client.get(book),
+            client.get(f"{book}/sections/0"),
+            client.get(f"{book}/file", params={"name": "OEBPS/images/pic.png"}),
+            client.put(f"{book}/position", json={"section": 0, "at": 0.5}),
+        ):
             assert r.status_code == 403, r.request.url
         assert client.post(f"{L}/shelves/{shelf}/unlock", json={"password": "secret"}).status_code == 200
         assert client.get(book).status_code == 200
@@ -151,6 +175,7 @@ def test_imports_only_the_sdk():
     """MangaVibe's SDK (docs/PLUGINS.md, The SDK): anything else in `app` may change in any version."""
     import ast
     from pathlib import Path
+
     sdk = {"app.plugins", "app.plugins.web", "app.plugins.query", "app.plugins.sdk", "app.users"}
     wrong = []
     for path in (Path(__file__).resolve().parent.parent / "light_novel").glob("*.py"):
@@ -162,15 +187,17 @@ def test_imports_only_the_sdk():
                 mods = [a.name for a in node.names]
             else:
                 continue
-            wrong += [f"{path.name}:{node.lineno} {m}" for m in mods
-                      if (m == "app" or m.startswith("app.")) and m not in sdk]
+            wrong += [
+                f"{path.name}:{node.lineno} {m}" for m in mods if (m == "app" or m.startswith("app.")) and m not in sdk
+            ]
     assert not wrong, wrong
 
 
 def test_clean_keeps_text_after_odd_markup():
     epub = _local_epub()
-    out = epub.clean("<body><p>a<script/>b</p><style/><p>c<meta charset='x'>d</p></body>", "x.xhtml", ["x.xhtml"], set(),
-                     lambda n: n)
+    out = epub.clean(
+        "<body><p>a<script/>b</p><style/><p>c<meta charset='x'>d</p></body>", "x.xhtml", ["x.xhtml"], set(), lambda n: n
+    )
     assert out["html"] == "<p>ab</p><p>cd</p>"
     out = epub.clean("<body><div><p>open<b>bold</div>after</body>", "x.xhtml", ["x.xhtml"], set(), lambda n: n)
     assert out["html"] == "<div><p>open<b>bold</b></p></div>after"
@@ -179,6 +206,7 @@ def test_clean_keeps_text_after_odd_markup():
 def _local_epub():
     import importlib.util
     from pathlib import Path
+
     here = Path(__file__).resolve().parent.parent / "light_novel" / "epub.py"
     spec = importlib.util.spec_from_file_location("ln_epub", here)
     mod = importlib.util.module_from_spec(spec)

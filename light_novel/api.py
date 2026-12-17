@@ -15,6 +15,7 @@ a library folder, and the person must be allowed to see its series (a locked lib
 It uses only MangaVibe's SDK (docs/PLUGINS.md, The SDK): app.plugins.sdk, app.plugins.web, app.users
 and the ctx, so a new MangaVibe doesn't break it by moving its insides around.
 """
+
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -96,11 +97,13 @@ _infos, _sections = _Cache(16), _Cache(48)
 
 def _info(ctx, b):
     """(sections, entry names, chapter titles) of a book, read once per version of the file."""
+
     def make():
         sections = _read(ctx.text_sections, b)
         entries = frozenset(_read(ctx.list_entries, b))
         titles = epub.chapter_titles(lambda name: _read(ctx.read_entry, b, name), sections)
         return sections, entries, titles
+
     return _infos.get((b.path, b.mtime), make)
 
 
@@ -111,6 +114,7 @@ def _section(ctx, b, n):
         doc = _read(ctx.read_entry, b, name).decode("utf-8", "replace")
         file_url = lambda entry: f"{BASE}/books/{b.id}/file?name={epub.url_quote(entry)}&v={int(b.mtime)}"
         return {"section": n, "title": titles[n], **epub.clean(doc, name, sections, entries, file_url)}
+
     return _sections.get((b.id, b.path, b.mtime, n), make)
 
 
@@ -122,8 +126,10 @@ def _position_key(book_id):
 def book(book_id: int, request: Request, ctx=Depends(plugin_ctx)):
     b = _book(ctx, request, book_id)
     _, _, titles = _info(ctx, b)
-    return {"sections": [{"title": t} for t in titles],
-            "position": ctx.get_series_data(b.series_id, _position_key(b.id))}
+    return {
+        "sections": [{"title": t} for t in titles],
+        "position": ctx.get_series_data(b.series_id, _position_key(b.id)),
+    }
 
 
 @router.get("/books/{book_id}/sections/{n}")
@@ -142,9 +148,15 @@ def file(book_id: int, name: str, request: Request, ctx=Depends(plugin_ctx)):
     if name not in entries or not mime:  # only the book's own pictures
         raise HTTPException(404, "No such picture in this book")
     data = _read(ctx.read_entry, b, name)
-    return Response(data, media_type=mime, headers={
-        "Cache-Control": "private, max-age=31536000, immutable",  # the URL carries ?v=<mtime>
-        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'"})
+    return Response(
+        data,
+        media_type=mime,
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable",  # the URL carries ?v=<mtime>
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+        },
+    )
 
 
 class Position(BaseModel):

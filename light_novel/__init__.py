@@ -12,6 +12,7 @@ This plugin says it reads that format (`reads`) and gives the page the reader fo
 - api.py: its API at /api/plugins/light-novel/api/... (sections, pictures, where you are in a section)
 - reader.js, reader.css: the reader (MangaVibe.registerReader)
 """
+
 from pathlib import Path
 
 from app.plugins import API_VERSION, Plugin
@@ -34,10 +35,14 @@ class LightNovelReader(Plugin):
     version = "1.2.0"  # a release tagged v<version> is offered as an update (see README)
     repo = "ivokolarov0/manga-vibe-light-novel"
     category = "reader"
-    description = ("Reads light novels (text EPUBs) as text: chapters, contents, font, size, spacing, "
-                   "colours, and pages or scrolling. Picks up where you left off, inside the chapter too.")
-    permissions = ["Reads the text EPUBs in your library; connects to nothing",
-                   "Keeps where each person is inside a chapter in MangaVibe's database"]
+    description = (
+        "Reads light novels (text EPUBs) as text: chapters, contents, font, size, spacing, "
+        "colours, and pages or scrolling. Picks up where you left off, inside the chapter too."
+    )
+    permissions = [
+        "Reads the text EPUBs in your library; connects to nothing",
+        "Keeps where each person is inside a chapter in MangaVibe's database",
+    ]
     reads = ["epub-text"]
     router = api.router
     js = _read("reader.js")
