@@ -138,6 +138,7 @@ def test_comics_are_refused(client):
 
     with SessionLocal() as db:
         comic = db.query(Book).filter(Book.format == "zip").first()
+    assert comic is not None
     assert client.get(f"{API}/books/{comic.id}").status_code == 400
     assert client.get(f"{API}/books/999999").status_code == 404
 
@@ -209,6 +210,7 @@ def _local_epub():
 
     here = Path(__file__).resolve().parent.parent / "light_novel" / "epub.py"
     spec = importlib.util.spec_from_file_location("ln_epub", here)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
