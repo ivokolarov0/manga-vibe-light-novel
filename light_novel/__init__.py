@@ -20,7 +20,7 @@ from app.plugins import API_VERSION, Plugin
 if API_VERSION < 38:
     raise RuntimeError("Light novel reader needs a newer MangaVibe (3.11.0, Plugin API 38): update MangaVibe first.")
 
-from . import api  # noqa: E402
+from . import api
 
 HERE = Path(__file__).parent
 
