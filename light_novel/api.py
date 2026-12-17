@@ -18,24 +18,32 @@ and the ctx, so a new MangaVibe doesn't break it by moving its insides around.
 
 import threading
 from collections import OrderedDict
+from collections.abc import Callable, Hashable
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app import users
+from app.plugins import Context
 from app.plugins.sdk import TEXT_BOOK, Book, Library, Series, visible_series
 from app.plugins.web import plugin_ctx
 
 from . import epub
 
+try:  # Plugin API 69: a route's return annotation is a type, not a response model FastAPI checks answers against
+    from app.plugins.sdk import Route
+except ImportError:  # an older MangaVibe: FastAPI's own routes, which take `-> dict` as a response model
+    from fastapi.routing import APIRoute as Route
+
 PLUGIN_ID = "light-novel"
 BASE = f"/api/plugins/{PLUGIN_ID}/api"
-router = APIRouter()
+router = APIRouter(route_class=Route)
 
 
-def _book(ctx, request, book_id) -> Book:
+def _book(ctx: Context, request: Request, book_id: int) -> Book:
     b = ctx.db.get(Book, book_id)
     if b is None or b.missing_since is not None:
         raise HTTPException(404, "Book not found")
@@ -48,7 +56,7 @@ def _book(ctx, request, book_id) -> Book:
     return b
 
 
-def _inside_library(db, path):
+def _inside_library(db: Session, path: str) -> None:
     """Refuse a file outside the library folders (a book row is the app's, but its path is read here)."""
     p = Path(path).resolve()
     for (root,) in db.query(Library.root_path):
@@ -58,7 +66,7 @@ def _inside_library(db, path):
     raise HTTPException(403, "File is outside the library folders")
 
 
-def _read(fn, *args):
+def _read[T](fn: Callable[..., T], *args: object) -> T:
     """A read of the book's file through ctx (text_sections, list_entries, read_entry), its failure as an
     HTTP error. Only file reads go through here, so whatever they raise is about the file (the SDK has
     no name for the app's archive error): a damaged or odd EPUB. KeyError (no such entry) is left to
@@ -76,10 +84,10 @@ def _read(fn, *args):
 class _Cache:
     """A small least-recently-used cache: what was worked out for a version of a book's file."""
 
-    def __init__(self, size):
+    def __init__(self, size: int) -> None:
         self.size, self.items, self.lock = size, OrderedDict(), threading.Lock()
 
-    def get(self, key, make):
+    def get[T](self, key: Hashable, make: Callable[[], T]) -> T:
         with self.lock:
             if key in self.items:
                 self.items.move_to_end(key)
@@ -95,10 +103,10 @@ class _Cache:
 _infos, _sections = _Cache(16), _Cache(48)
 
 
-def _info(ctx, b):
+def _info(ctx: Context, b: Book) -> tuple[list[str], frozenset[str], list[str]]:
     """(sections, entry names, chapter titles) of a book, read once per version of the file."""
 
-    def make():
+    def make() -> tuple[list[str], frozenset[str], list[str]]:
         sections = _read(ctx.text_sections, b)
         entries = frozenset(_read(ctx.list_entries, b))
         titles = epub.chapter_titles(lambda name: _read(ctx.read_entry, b, name), sections)
@@ -107,8 +115,8 @@ def _info(ctx, b):
     return _infos.get((b.path, b.mtime), make)
 
 
-def _section(ctx, b, n):
-    def make():
+def _section(ctx: Context, b: Book, n: int) -> dict:
+    def make() -> dict:
         sections, entries, titles = _info(ctx, b)
         name = sections[n]
         doc = _read(ctx.read_entry, b, name).decode("utf-8", "replace")
@@ -118,12 +126,12 @@ def _section(ctx, b, n):
     return _sections.get((b.id, b.path, b.mtime, n), make)
 
 
-def _position_key(book_id):
+def _position_key(book_id: int) -> str:
     return f"pos:{users.current_id()}:{book_id}"
 
 
 @router.get("/books/{book_id}")
-def book(book_id: int, request: Request, ctx=Depends(plugin_ctx)):
+def book(book_id: int, request: Request, ctx: Context = Depends(plugin_ctx)) -> dict:
     b = _book(ctx, request, book_id)
     _, _, titles = _info(ctx, b)
     return {
@@ -133,7 +141,7 @@ def book(book_id: int, request: Request, ctx=Depends(plugin_ctx)):
 
 
 @router.get("/books/{book_id}/sections/{n}")
-def section(book_id: int, n: int, request: Request, ctx=Depends(plugin_ctx)):
+def section(book_id: int, n: int, request: Request, ctx: Context = Depends(plugin_ctx)) -> dict:
     b = _book(ctx, request, book_id)
     if not 0 <= n < b.page_count:
         raise HTTPException(404, "No such section")
@@ -141,7 +149,7 @@ def section(book_id: int, n: int, request: Request, ctx=Depends(plugin_ctx)):
 
 
 @router.get("/books/{book_id}/file")
-def file(book_id: int, name: str, request: Request, ctx=Depends(plugin_ctx)):
+def file(book_id: int, name: str, request: Request, ctx: Context = Depends(plugin_ctx)) -> Response:
     b = _book(ctx, request, book_id)
     _, entries, _ = _info(ctx, b)
     mime = epub.file_mime(name)
@@ -165,7 +173,7 @@ class Position(BaseModel):
 
 
 @router.put("/books/{book_id}/position")
-def save_position(book_id: int, body: Position, request: Request, ctx=Depends(plugin_ctx)):
+def save_position(book_id: int, body: Position, request: Request, ctx: Context = Depends(plugin_ctx)) -> dict:
     b = _book(ctx, request, book_id)
     if body.section >= b.page_count:
         raise HTTPException(400, "No such section")
