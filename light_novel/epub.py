@@ -9,6 +9,7 @@ of text elements (paragraphs, headings, emphasis, ruby, lists, tables, pictures)
 attribute itself: scripts and styles are dropped with their content, unknown tags are dropped but their
 text kept, and pictures and links inside the book point to this plugin's API.
 """
+
 import html
 import posixpath
 import re
@@ -18,20 +19,102 @@ from xml.etree import ElementTree
 
 # SVG pictures are left out: served from the app's own address, one could run scripts when opened
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp"}
-IMAGE_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
-              ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp"}
+IMAGE_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".bmp": "image/bmp",
+}
 
 # kept as they are (attributes: see _attrs)
-ALLOWED = {"p", "div", "span", "section", "article", "aside", "header", "footer", "main", "nav",
-           "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code", "hr", "br", "wbr",
-           "em", "strong", "i", "b", "u", "s", "small", "sub", "sup", "mark", "cite", "q", "abbr",
-           "ruby", "rb", "rt", "rp", "rtc", "ul", "ol", "li", "dl", "dt", "dd", "figure", "figcaption",
-           "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "a", "img"}
+ALLOWED = {
+    "p",
+    "div",
+    "span",
+    "section",
+    "article",
+    "aside",
+    "header",
+    "footer",
+    "main",
+    "nav",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "blockquote",
+    "pre",
+    "code",
+    "hr",
+    "br",
+    "wbr",
+    "em",
+    "strong",
+    "i",
+    "b",
+    "u",
+    "s",
+    "small",
+    "sub",
+    "sup",
+    "mark",
+    "cite",
+    "q",
+    "abbr",
+    "ruby",
+    "rb",
+    "rt",
+    "rp",
+    "rtc",
+    "ul",
+    "ol",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "figure",
+    "figcaption",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "td",
+    "th",
+    "caption",
+    "a",
+    "img",
+}
 VOID = {"br", "hr", "img", "wbr"}
 # dropped together with everything inside them
-DROP = {"script", "style", "head", "title", "iframe", "object", "embed", "noscript", "template",
-        "form", "button", "input", "select", "textarea", "audio", "video", "canvas", "math", "link", "meta",
-        "base"}
+DROP = {
+    "script",
+    "style",
+    "head",
+    "title",
+    "iframe",
+    "object",
+    "embed",
+    "noscript",
+    "template",
+    "form",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "audio",
+    "video",
+    "canvas",
+    "math",
+    "link",
+    "meta",
+    "base",
+}
 NO_END = {"link", "meta", "base", "input"}  # dropped tags that never have an end tag
 BLOCKS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "li", "figure", "td", "th"}
 _ALIGN = re.compile(r"text-align\s*:\s*(center|right|end)", re.I)
@@ -193,6 +276,7 @@ def clean(doc: str, section: str, sections: list, entries: set, file_url) -> dic
 
 
 # ---------------------------------------------------------------- the table of contents
+
 
 def _package(read):
     container = ElementTree.fromstring(read("META-INF/container.xml"))
