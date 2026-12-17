@@ -25,7 +25,7 @@ from . import api
 HERE = Path(__file__).parent
 
 
-def _read(name):
+def _read(name: str) -> str:
     return (HERE / name).read_text(encoding="utf-8")
 
 

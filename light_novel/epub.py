@@ -13,6 +13,7 @@ text kept, and pictures and links inside the book point to this plugin's API.
 import html
 import posixpath
 import re
+from collections.abc import Callable, Collection
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree
@@ -121,17 +122,19 @@ _ALIGN = re.compile(r"text-align\s*:\s*(center|right|end)", re.I)
 _DIGITS = re.compile(r"^\d{1,3}$")
 
 
-def is_image(name):
+def is_image(name: str) -> bool:
     return posixpath.splitext(name.lower())[1] in IMAGE_EXT
 
 
-def join(base_dir, href):
+def join(base_dir: str, href: str) -> str:
     """An href inside the book as an entry name ("OEBPS/images/1.jpg"), without its #fragment."""
     return posixpath.normpath(posixpath.join(base_dir, unquote(href.split("#", 1)[0])))
 
 
 class _Cleaner(HTMLParser):
-    def __init__(self, section, sections, entries, file_url):
+    def __init__(
+        self, section: str, sections: list[str], entries: Collection[str], file_url: Callable[[str], str]
+    ) -> None:
         super().__init__(convert_charrefs=True)
         self.dir = posixpath.dirname(section)
         self.index = {s: i for i, s in enumerate(sections)}
@@ -142,7 +145,7 @@ class _Cleaner(HTMLParser):
         self.text_len, self.pictures = 0, 0
 
     # --- tags -------------------------------------------------------------
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
         if tag in DROP:
             if tag not in NO_END:
@@ -150,12 +153,12 @@ class _Cleaner(HTMLParser):
             return
         if self.skip:
             return
-        attrs = {k.lower(): (v or "") for k, v in attrs}
+        a = {k.lower(): (v or "") for k, v in attrs}
         if tag == "image":  # a picture inside <svg>, as many light novels show their illustrations
-            tag, attrs = "img", {"src": attrs.get("xlink:href") or attrs.get("href") or ""}
+            tag, a = "img", {"src": a.get("xlink:href") or a.get("href") or ""}
         if tag not in ALLOWED:
             return  # its text is kept, the tag isn't
-        written = self._attrs(tag, attrs)
+        written = self._attrs(tag, a)
         if written is None:
             return
         if tag == "a" and written == "":
@@ -165,7 +168,7 @@ class _Cleaner(HTMLParser):
         if tag not in VOID:
             self.stack.append(tag)
 
-    def handle_startendtag(self, tag, attrs):
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
         if tag in DROP:
             return  # <script/>: nothing to drop, and no end tag will come
@@ -173,7 +176,7 @@ class _Cleaner(HTMLParser):
         if tag not in VOID and tag not in DROP and self.stack and self.stack[-1] in (tag, "#a"):
             self.handle_endtag(tag)  # <p/> in XHTML: open and closed at once
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
         if tag in DROP:
             self.skip = max(0, self.skip - 1)
@@ -190,13 +193,13 @@ class _Cleaner(HTMLParser):
             if top == want:
                 break
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if not self.skip:
             self.out.append(html.escape(data, quote=False))
             self.text_len += len(data.strip())
 
     # --- attributes ---------------------------------------------------------
-    def _attrs(self, tag, a):
+    def _attrs(self, tag: str, a: dict[str, str]) -> str | None:
         """The attributes to write, as text (" id=..."), "" for a link that leads nowhere, or None to
         leave the element out (a picture that isn't in the book)."""
         out = {}
@@ -239,7 +242,7 @@ class _Cleaner(HTMLParser):
             out.update(link)
         return "".join(f' {k}="{html.escape(v, quote=True)}"' for k, v in out.items())
 
-    def _link(self, href):
+    def _link(self, href: str) -> dict[str, str] | None:
         if not href:
             return None
         parts = urlsplit(href)
@@ -257,7 +260,7 @@ class _Cleaner(HTMLParser):
         # the reader follows it (reader.js): another section, and the place in it
         return {"href": "#", "data-section": str(section), "data-anchor": ("ln-" + frag) if frag else ""}
 
-    def result(self):
+    def result(self) -> str:
         while self.stack:
             top = self.stack.pop()
             if top != "#a":
@@ -265,7 +268,9 @@ class _Cleaner(HTMLParser):
         return "".join(self.out)
 
 
-def clean(doc: str, section: str, sections: list, entries: set, file_url) -> dict:
+def clean(
+    doc: str, section: str, sections: list[str], entries: Collection[str], file_url: Callable[[str], str]
+) -> dict:
     """{"html": the section's body as safe HTML, "text": how many letters it has, "pictures": how many}.
     file_url(entry name) is the address the page loads a picture of the book from."""
     p = _Cleaner(section, sections, entries, file_url)
@@ -278,9 +283,12 @@ def clean(doc: str, section: str, sections: list, entries: set, file_url) -> dic
 # ---------------------------------------------------------------- the table of contents
 
 
-def _package(read):
+def _package(read: Callable[[str], bytes]) -> tuple[str, ElementTree.Element]:
     container = ElementTree.fromstring(read("META-INF/container.xml"))
-    opf_path = container.find(".//{*}rootfile").get("full-path")
+    rootfile = container.find(".//{*}rootfile")
+    opf_path = rootfile.get("full-path") if rootfile is not None else None
+    if not opf_path:
+        raise KeyError("META-INF/container.xml names no package document")
     opf = ElementTree.fromstring(read(opf_path))
     return opf_path, opf
 
@@ -288,11 +296,11 @@ def _package(read):
 class _NavParser(HTMLParser):
     """The links of an EPUB 3 nav document's <nav epub:type="toc">, in order: [(href, title)]."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.depth, self.href, self.text, self.links = 0, None, [], []
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = dict(attrs)
         if tag == "nav":
             if self.depth or "toc" in (a.get("epub:type") or "").split():
@@ -300,19 +308,19 @@ class _NavParser(HTMLParser):
         elif self.depth and tag == "a":
             self.href, self.text = a.get("href"), []
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         if tag == "nav" and self.depth:
             self.depth -= 1
         elif tag == "a" and self.href is not None:
             self.links.append((self.href, " ".join("".join(self.text).split())))
             self.href = None
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.href is not None:
             self.text.append(data)
 
 
-def toc_entries(read) -> list:
+def toc_entries(read: Callable[[str], bytes]) -> list:
     """[(entry name of the section, title)] from the book's table of contents, in its order: the EPUB 3
     nav document, else the EPUB 2 NCX. [] when it has neither or they can't be read.
     read(name) gives the bytes of an entry."""
@@ -348,13 +356,14 @@ def toc_entries(read) -> list:
     for point in root.iter("{*}navPoint"):
         label = point.find("{*}navLabel/{*}text")
         content = point.find("{*}content")
-        if content is not None and content.get("src"):
+        src = content.get("src") if content is not None else None
+        if src:
             title = " ".join((label.text or "").split()) if label is not None else ""
-            out.append((join(posixpath.dirname(href), content.get("src")), title))
+            out.append((join(posixpath.dirname(href), src), title))
     return out
 
 
-def chapter_titles(read, sections: list) -> list:
+def chapter_titles(read: Callable[[str], bytes], sections: list) -> list:
     """A title for every section ("" when the contents don't name it): the contents' first entry that
     points into it, and the sections after it without one of their own are part of that chapter."""
     index = {s: i for i, s in enumerate(sections)}
@@ -366,9 +375,9 @@ def chapter_titles(read, sections: list) -> list:
     return titles
 
 
-def file_mime(name):
+def file_mime(name: str) -> str | None:
     return IMAGE_MIME.get(posixpath.splitext(name.lower())[1])
 
 
-def url_quote(name):
+def url_quote(name: str) -> str:
     return quote(name, safe="")
