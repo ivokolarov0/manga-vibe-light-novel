@@ -1,0 +1,21 @@
+{
+  "plugin": "light-novel",
+  "theme": "dark",
+  "books": {"Manga/The Ferryman's Lantern/The Ferryman's Lantern v01.epub": "shots/sample.epub"},
+  "shots": [
+    {"image": "light_novel/shots/reading.png",
+     "caption": "Text EPUBs open in a reader of their own, as text",
+     "page": "#/read/{book:The Ferryman's Lantern:1}",
+     "highlight": [".ln-view"]},
+    {"image": "light_novel/shots/text-and-layout.png",
+     "caption": "Text and layout: font, size, spacing, colours, pages or scrolling",
+     "page": "#/read/{book:The Ferryman's Lantern:1}",
+     "steps": [{"wait_for": ".ln-text h1"}, {"click": "[data-do=settings]"}, {"wait": 400}],
+     "highlight": [".ln-panel[data-panel=settings]"]},
+    {"image": "light_novel/shots/contents.png",
+     "caption": "Contents: jump to any chapter",
+     "page": "#/read/{book:The Ferryman's Lantern:1}",
+     "steps": [{"wait_for": ".ln-text h1"}, {"click": "[data-do=contents]"}, {"wait": 400}],
+     "highlight": [".ln-panel[data-panel=contents]"]}
+  ]
+}
